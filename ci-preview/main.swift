@@ -90,15 +90,17 @@ func save(_ image: CGImage, _ name: String) {
             style(0x66FFFF00, stroke: 0)
             let box = alpha(caption)
             let solidBefore = inside.filter { Int(before[$0]) > Int(box[$0]) + 8 }.count
-            // The tvOS box alone varies by a few steps of 255, so allow for that noise.
+            // Black outline left over a box (drawn at 128 to 192) differs by 63 steps or
+            // more. The tvOS box itself is noisy by up to 16, so split the difference.
             let off = inside.map { abs(Int(after[$0]) - Int(box[$0])) }
-            let leftover = off.filter { $0 > 8 }.count
+            let leftover = off.filter { $0 > 32 }.count
             let ring = letters.indices.filter { letters[$0] == 0 && after[$0] > 240 }.count
             let good = !inside.isEmpty && solidBefore > 0 && leftover == 0 && ring > 0
             if !good { failed += 1 }
             print(good ? "ok  " : "FAIL", font, mode, "inside", inside.count,
                   "outline inside: solid text", solidBefore, "see-through", leftover, "ring", ring,
                   "box", background >> 24, "drawn", box.max()!,
+                  "box inside", inside.map { box[$0] }.min() ?? 0, "to", inside.map { box[$0] }.max() ?? 0,
                   "largest difference", off.max() ?? -1, "above 2:", off.filter { $0 > 2 }.count)
         }
     }
