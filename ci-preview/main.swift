@@ -53,8 +53,8 @@ func save(_ image: CGImage, _ name: String) {
         let path = font == "system" ? "" : "\(fonts)/\(font).ttf"
         for (mode, background, shadow) in [("plain", 0, 0), ("shadow", 0, 0xFF000000), ("box", 0x80FFFFFF, 0)] {
             let overlay = SubtitleOverlay(frame: CGRect(origin: .zero, size: size))
-            func style(_ text: Int) {
-                overlay.applyStyle(textColor: text, backgroundColor: background, strokeColor: 0xFF000000,
+            func style(_ text: Int, stroke: Int = 0xFF000000) {
+                overlay.applyStyle(textColor: text, backgroundColor: background, strokeColor: stroke,
                     fontSize: 48, fontWeight: 700, verticalOffset: 0.04, shadowColor: shadow,
                     shadowOffset: 0.08, shadowBlur: 0.05, fontPath: path, boldFontPath: path)
                 #if canImport(UIKit)
@@ -86,22 +86,17 @@ func save(_ image: CGImage, _ name: String) {
             let after = alpha(caption)
             save(pixels(overlay, backdrop: true).1, "\(font)-\(mode)-40")
             let inside = letters.indices.filter { letters[$0] == 255 }
-            // The box as drawn, away from the letters: its most common opacity.
-            func boxOpacity(_ data: [UInt8]) -> Int {
-                var counts = [Int](repeating: 0, count: 256)
-                for i in data.indices where letters[i] == 0 && data[i] > 0 && data[i] < 250 { counts[Int(data[i])] += 1 }
-                return background == 0 ? 0 : counts.indices.max { counts[$0] < counts[$1] }!
-            }
-            let box = boxOpacity(before)
-            let boxAfter = boxOpacity(after)
-            let solidBefore = inside.filter { Int(before[$0]) > box + 8 }.count
-            let leftover = inside.filter { abs(Int(after[$0]) - box) > 8 }.count
+            // Without an outline this copy is the background box alone.
+            style(0x66FFFF00, stroke: 0)
+            let box = alpha(caption)
+            let solidBefore = inside.filter { Int(before[$0]) > Int(box[$0]) + 8 }.count
+            let leftover = inside.filter { abs(Int(after[$0]) - Int(box[$0])) > 2 }.count
             let ring = letters.indices.filter { letters[$0] == 0 && after[$0] > 240 }.count
-            let good = !inside.isEmpty && solidBefore > 0 && leftover == 0 && ring > 0 && abs(box - boxAfter) <= 2
+            let good = !inside.isEmpty && solidBefore > 0 && leftover == 0 && ring > 0
             if !good { failed += 1 }
             print(good ? "ok  " : "FAIL", font, mode, "inside", inside.count,
                   "outline inside: solid text", solidBefore, "see-through", leftover, "ring", ring,
-                  "box", background >> 24, "drawn", box, "after", boxAfter)
+                  "box", background >> 24, "drawn", box.max()!)
         }
     }
     return failed
