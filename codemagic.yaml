@@ -1,0 +1,85 @@
+# Test only, not for upstream. Mirrors the tvos job in
+# .github/workflows/build.yml for when GitHub has no Mac free.
+# There is no triggering section, so builds only start by hand.
+workflows:
+  tvos-unsigned:
+    name: tvOS unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 27.2
+      vars:
+        FLUTTER_TVOS_REF: v3.47.9-tvos.1.11.5
+        LC_ALL: en_US.UTF-8
+    scripts:
+      - name: Install tvOS platform
+        script: |
+          sudo xcodebuild -runFirstLaunch || true
+          for i in 1 2 3; do
+            xcodebuild -downloadPlatform tvOS && exit 0
+            sleep 25
+          done
+          exit 1
+      - name: Install flutter-tvos
+        script: |
+          set -e
+          git clone --depth 1 --branch "$FLUTTER_TVOS_REF" \
+            https://github.com/fluttertv/flutter-tvos.git "$HOME/flutter-tvos"
+          echo "PATH=$HOME/flutter-tvos/bin:$PATH" >> "$CM_ENV"
+          "$HOME/flutter-tvos/bin/flutter-tvos" precache
+      - name: Resolve dependencies
+        script: flutter-tvos pub get
+      - name: Prepare Flutter build settings
+        script: |
+          set -e
+          flutter-tvos build tvos --release --no-tree-shake-icons --dart-define=MOONFIN_TVOS=true || true
+          test -f tvos/Flutter/Generated.xcconfig
+          grep -q '^FLUTTER_ROOT=' tvos/Flutter/Generated.xcconfig \
+            || echo "FLUTTER_ROOT=$HOME/flutter-tvos" >> tvos/Flutter/Generated.xcconfig
+      - name: Install pods
+        script: |
+          set -e
+          python3 tvos/scripts/restore_tvos_plugins.py
+          cd tvos && pod install
+      - name: Stage flutter_assets
+        script: |
+          set -e
+          DEST="tvos/Flutter/flutter_assets"
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          SRC_APP=$(find build/tvos -maxdepth 3 -type d -path "*Release-appletvos/Runner.app/flutter_assets" | head -1)
+          if [ -n "$SRC_APP" ]; then
+            rsync -a "$SRC_APP/" "$DEST/"
+          else
+            rsync -a \
+              --exclude='*-appletvos' --exclude='*-appletvsimulator' \
+              --exclude='aot' --exclude='.last_build_id' \
+              --exclude='kernel_blob.bin' --exclude='vm_snapshot_data' \
+              --exclude='isolate_snapshot_data' \
+              build/tvos/ "$DEST/"
+          fi
+          test -f "$DEST/fonts/MaterialIcons-Regular.otf"
+          test -f "$DEST/AssetManifest.bin"
+      - name: Build unsigned app
+        script: |
+          xcodebuild \
+            -workspace tvos/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk appletvos \
+            -derivedDataPath "$CM_BUILD_DIR/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: Verify and package the IPA
+        script: |
+          set -e
+          APP="$CM_BUILD_DIR/dd/Build/Products/Release-appletvos/Runner.app"
+          test -f "$APP/flutter_assets/fonts/MaterialIcons-Regular.otf"
+          test -e "$APP/PlugIns/MoonfinTopShelf.appex/MoonfinTopShelf"
+          mkdir -p "$CM_BUILD_DIR/ipa/Payload"
+          cp -R "$APP" "$CM_BUILD_DIR/ipa/Payload/"
+          cd "$CM_BUILD_DIR/ipa"
+          zip -qry Moonfin_tvOS_test_unsigned.ipa Payload
+    artifacts:
+      - ipa/Moonfin_tvOS_test_unsigned.ipa
