@@ -20,6 +20,23 @@ workflows:
             sleep 25
           done
           exit 1
+      - name: Subtitle picture check
+        script: |
+          set -e
+          mkdir -p preview/mac preview/tv
+          SRC="tvos/Runner/Playback/Aether/SubtitleOverlay.swift tvos/Runner/Playback/Aether/PlayerTypes.swift ci-preview/main.swift"
+          xcrun -sdk macosx swiftc -swift-version 5 $SRC -o "$HOME/preview-mac"
+          "$HOME/preview-mac" "$PWD/preview/mac" "$PWD/assets/fonts" | tee preview/mac.txt
+          grep -q '^failed: 0$' preview/mac.txt
+          xcrun -sdk appletvsimulator swiftc -swift-version 5 \
+            -target arm64-apple-tvos18.0-simulator $SRC -o "$HOME/preview-tv"
+          # A simulator that will not start must not cost the build.
+          set +e
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for k,v in json.load(sys.stdin)['devices'].items() if 'tvOS' in k for d in v))")
+          perl -e 'alarm 240; exec @ARGV' xcrun simctl bootstatus "$ID" -b
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl spawn "$ID" "$HOME/preview-tv" "$PWD/preview/tv" "$PWD/assets/fonts" 2>&1 | tee preview/tv.txt
+          xcrun simctl shutdown "$ID"
+          ! grep -q '^FAIL' preview/tv.txt
       - name: Install flutter-tvos
         script: |
           set -e
@@ -83,3 +100,4 @@ workflows:
           zip -qry Moonfin_tvOS_test_unsigned.ipa Payload
     artifacts:
       - ipa/Moonfin_tvOS_test_unsigned.ipa
+      - preview/**
