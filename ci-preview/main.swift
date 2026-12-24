@@ -86,14 +86,22 @@ func save(_ image: CGImage, _ name: String) {
             let after = alpha(caption)
             save(pixels(overlay, backdrop: true).1, "\(font)-\(mode)-40")
             let inside = letters.indices.filter { letters[$0] == 255 }
-            let box = background >> 24
+            // The box as drawn, away from the letters: its most common opacity.
+            func boxOpacity(_ data: [UInt8]) -> Int {
+                var counts = [Int](repeating: 0, count: 256)
+                for i in data.indices where letters[i] == 0 && data[i] > 0 && data[i] < 250 { counts[Int(data[i])] += 1 }
+                return background == 0 ? 0 : counts.indices.max { counts[$0] < counts[$1] }!
+            }
+            let box = boxOpacity(before)
+            let boxAfter = boxOpacity(after)
             let solidBefore = inside.filter { Int(before[$0]) > box + 8 }.count
             let leftover = inside.filter { abs(Int(after[$0]) - box) > 8 }.count
             let ring = letters.indices.filter { letters[$0] == 0 && after[$0] > 240 }.count
-            let good = !inside.isEmpty && solidBefore > 0 && leftover == 0 && ring > 0
+            let good = !inside.isEmpty && solidBefore > 0 && leftover == 0 && ring > 0 && abs(box - boxAfter) <= 2
             if !good { failed += 1 }
             print(good ? "ok  " : "FAIL", font, mode, "inside", inside.count,
-                  "outline inside: solid text", solidBefore, "see-through", leftover, "ring", ring)
+                  "outline inside: solid text", solidBefore, "see-through", leftover, "ring", ring,
+                  "box", background >> 24, "drawn", box, "after", boxAfter)
         }
     }
     return failed
