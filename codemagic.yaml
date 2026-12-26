@@ -114,6 +114,7 @@ workflows:
     environment:
       flutter: 3.50.4
       vars:
+        PKGS: custom_tv_text_field_fork design rar_fork server_core server_emby server_jellyfin server_plex playback_plex server_silo playback_silo
         TEST_SHA: 53b72de8670a1aaa72880eaf209789647344aaf3
         LC_ALL: en_US.UTF-8
     scripts:
@@ -125,13 +126,21 @@ workflows:
           git log --oneline -1
           mkdir -p results
           flutter pub get
+          for pkg in $PKGS; do (cd packages/$pkg && flutter pub get >/dev/null); done
       - name: Analyzer
         script: |
-          dart analyze --no-fatal-warnings > results/analyzer.txt 2>&1
-          rc=$?
-          grep -E " error - " results/analyzer.txt
-          tail -1 results/analyzer.txt
-          exit $rc
+          status=0
+          for dir in . $(for p in $PKGS; do echo packages/$p; done); do
+            (cd $dir && dart analyze --no-fatal-warnings) > results/analyzer.txt 2>&1 || { status=1; echo "FAILED in $dir"; }
+            grep -E " error - " results/analyzer.txt | head -20 || true
+            echo "$dir: $(tail -1 results/analyzer.txt)"
+          done
+          exit $status
+      - name: Package tests
+        script: |
+          status=0
+          for p in $PKGS; do (cd packages/$p && flutter test > ../../results/pkg-$p.txt 2>&1) || { status=1; echo "FAILED $p"; }; echo "$p: $(tail -1 results/pkg-$p.txt)"; done
+          exit $status
       - name: App tests
         script: |
           find test -name '*_test.dart' -not -path 'test/_bundles/*' | LC_ALL=C sort > results/files.txt
