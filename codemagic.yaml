@@ -156,3 +156,50 @@ workflows:
             test/ui/screens/settings/settings_live_preview_test.dart test/ui/screens/settings/subtitle_color_presets_test.dart
     artifacts:
       - results/**
+  dart-compare:
+    name: Compare with main
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    environment:
+      flutter: 3.50.4
+      vars:
+        FILES: test/platform/flatpak_portals_test.dart test/preview/preview_scenes_test.dart test/ui/focus_crawl/nav_focus_crawl_test.dart test/ui/widgets/dialog_back_suppressor_test.dart test/ui/widgets/remote_search_dialog_test.dart test/util/game_artwork_scope_sweep_test.dart
+        BASE_SHA: a37617afc2bb6b14c4e9c43aa4d62483e831d542
+        TEST_SHA: 53b72de8670a1aaa72880eaf209789647344aaf3
+        LC_ALL: en_US.UTF-8
+    scripts:
+      - name: Compare
+        script: |
+          mkdir -p "$HOME/results"
+          git fetch origin test/opacity-merge-main
+          for v in BASE TEST; do
+            eval sha=\$${v}_SHA
+            git checkout -qf "$sha" && flutter pub get >/dev/null
+            flutter test --reporter json $FILES > "$HOME/results/$v.jsonl" 2>"$HOME/results/$v.err" || true
+          done
+          python3 - "$HOME/results" <<'PY'
+          import json,sys
+          def load(v):
+              names,out,err,suites={}, {}, {}, {}
+              for l in open(f'{sys.argv[1]}/{v}.jsonl'):
+                  if not l.startswith('{'): continue
+                  e=json.loads(l); t=e.get('type')
+                  if t=='suite': suites[e['suite']['id']]=e['suite']['path'].split('/test/')[-1]
+                  elif t=='testStart': names[e['test']['id']]=suites.get(e['test']['suiteID'],'?')+' | '+e['test']['name']
+                  elif t=='error': err.setdefault(names.get(e['testID']),e['error'][:300].replace('\n',' '))
+                  elif t=='testDone' and not e['hidden']: out[names[e['testID']]]=e['result']
+              return out,err
+          b,be=load('BASE'); t,te=load('TEST')
+          fb={k for k,v in b.items() if v!='success'}|set(be); ft={k for k,v in t.items() if v!='success'}|set(te)
+          print('main:',len(b),'tests,',len(fb),'failed'); print('ours:',len(t),'tests,',len(ft),'failed')
+          for k in sorted(map(str,fb&ft)): print('BOTH',k,'::',te.get(k,'')[:200])
+          for k in sorted(map(str,ft-fb)): print('ONLY OURS',k,'::',te.get(k,''))
+          for k in sorted(map(str,fb-ft)): print('ONLY MAIN',k)
+          print('same failures' if fb==ft else 'DIFFERENT')
+          PY
+      - name: Related tests with the caption style added
+        script: |
+          git checkout -qf "$CM_COMMIT" && flutter pub get >/dev/null
+          flutter test test/playback/subtitle_style_test.dart test/playback/apple_pending_subtitle_test.dart \
+            test/ui/widgets/playback/track_picker_test.dart test/ui/widgets/settings/slider_preference_tile_test.dart \
+            test/ui/screens/settings/settings_live_preview_test.dart test/ui/screens/settings/subtitle_color_presets_test.dart | tail -5
