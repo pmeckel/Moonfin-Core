@@ -107,3 +107,43 @@ workflows:
     artifacts:
       - ipa/Moonfin_tvOS_test_unsigned.ipa
       - preview/**
+  dart-checks:
+    name: Analyzer and app tests
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: 3.50.4
+      vars:
+        TEST_SHA: 53b72de8670a1aaa72880eaf209789647344aaf3
+        LC_ALL: en_US.UTF-8
+    scripts:
+      - name: Check out the version for the pull request
+        script: |
+          set -e
+          git fetch origin test/opacity-merge-main
+          git checkout -f "$TEST_SHA"
+          git log --oneline -1
+          mkdir -p results
+          flutter pub get
+      - name: Analyzer
+        script: |
+          dart analyze --no-fatal-warnings > results/analyzer.txt 2>&1
+          rc=$?
+          grep -E " error - " results/analyzer.txt
+          tail -1 results/analyzer.txt
+          exit $rc
+      - name: App tests
+        script: |
+          find test -name '*_test.dart' -not -path 'test/_bundles/*' | LC_ALL=C sort > results/files.txt
+          wc -l results/files.txt
+          python3 scripts/ci/bundle_tests.py --json "$PWD/results" app $(cat results/files.txt)
+      - name: Related tests with the caption style added
+        script: |
+          set -e
+          git checkout -f "$CM_COMMIT"
+          flutter pub get
+          flutter test test/playback/subtitle_style_test.dart test/playback/apple_pending_subtitle_test.dart \
+            test/ui/widgets/playback/track_picker_test.dart test/ui/widgets/settings/slider_preference_tile_test.dart \
+            test/ui/screens/settings/settings_live_preview_test.dart test/ui/screens/settings/subtitle_color_presets_test.dart
+    artifacts:
+      - results/**
