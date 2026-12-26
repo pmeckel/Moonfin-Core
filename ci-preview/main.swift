@@ -107,6 +107,42 @@ func save(_ image: CGImage, _ name: String) {
     return failed
 }
 
-let failed = MainActor.assumeIsolated { run() }
+/// The outline should reach as far above the sharp tops of M as below its flat feet.
+@MainActor func spikes() -> Int {
+    var failed = 0
+    let path = "\(fonts)/Roboto-Regular.ttf"
+    for (name, text) in [("solid", 0xFFFFFF00), ("see-through", 0x66FFFF00)] {
+        let overlay = SubtitleOverlay(frame: CGRect(origin: .zero, size: size))
+        overlay.applyStyle(textColor: text, backgroundColor: 0, strokeColor: 0xFF000000,
+            fontSize: 48, fontWeight: 400, verticalOffset: 0.08, strokeScale: 2, shadowColor: 0,
+            shadowOffset: 0, shadowBlur: 0, fontPath: path, boldFontPath: path)
+        overlay.setEvents([SubtitleEvent(startTime: 0, endTime: 9, text: "MMM",
+            bitmap: nil, bitmapWidth: 0, bitmapHeight: 0)])
+        overlay.update(currentTime: 1)
+        #if canImport(UIKit)
+        overlay.setNeedsLayout(); overlay.layoutIfNeeded()
+        #else
+        overlay.needsLayout = true; overlay.layoutSubtreeIfNeeded()
+        #endif
+        let labels = overlay.subviews.filter { !$0.isHidden }
+        func rows(hiding hidden: PlatformView) -> (Int, Int) {
+            hidden.isHidden = true
+            defer { hidden.isHidden = false }
+            let data = pixels(overlay, backdrop: false).0
+            let inked = (0..<h).filter { y in (0..<w).contains { data[(y * w + $0) * 4 + 3] > 64 } }
+            return (inked.first ?? -1, inked.last ?? -1)
+        }
+        let (letters, outline) = (rows(hiding: labels[0]), rows(hiding: labels[1]))
+        let (above, below) = (letters.0 - outline.0, outline.1 - letters.1)
+        save(pixels(overlay, backdrop: true).1, "spikes-\(name)")
+        let good = letters.0 > 0 && outline.0 > 0 && below > 0 && above > 0 && above <= below + 3
+        if !good { failed += 1 }
+        print(good ? "ok  " : "FAIL", "spikes", name, "outline above", above, "below", below,
+              "letters", letters, "outline", outline)
+    }
+    return failed
+}
+
+let failed = MainActor.assumeIsolated { run() + spikes() }
 print("failed:", failed)
 exit(failed == 0 ? 0 : 3)
