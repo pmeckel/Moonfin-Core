@@ -1,0 +1,21 @@
+# Test only, not for upstream. Only started by hand.
+workflows:
+  size-check:
+    name: Second line size check
+    instance_type: mac_mini_m2
+    max_build_duration: 12
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: In the Apple TV simulator
+        script: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for k,v in json.load(sys.stdin)['devices'].items() if 'tvOS' in k for d in v))")
+          (perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$ID" -b > /dev/null 2>&1) &
+          for v in new merged old nocopy; do
+            (xcrun -sdk appletvsimulator swiftc -swift-version 5 -target arm64-apple-tvos18.0-simulator ci-preview/$v/SubtitleOverlay.swift tvos/Runner/Playback/Aether/PlayerTypes.swift ci-preview/size/main.swift -o "$HOME/s-$v" 2>&1 | grep error; [ -x "$HOME/s-$v" ] || echo "BUILD FAILED $v") &
+          done
+          wait
+          for v in new merged old nocopy; do
+            echo "== $v"; perl -e 'alarm 60; exec @ARGV' xcrun simctl spawn "$ID" "$HOME/s-$v" 2>&1 | tail -15
+          done
+          xcrun simctl shutdown "$ID"
