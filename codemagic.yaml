@@ -58,3 +58,25 @@ workflows:
       - name: Who hears of a changed caption setting
         script: |
           xcrun -sdk macosx swiftc -swift-version 5 ci-preview/notify.swift -o "$HOME/notify" && "$HOME/notify"
+  real-test:
+    name: Real seam test
+    instance_type: mac_mini_m2
+    max_build_duration: 15
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: In the iPhone simulator
+        script: |
+          TYPES=tvos/Runner/Playback/Aether/PlayerTypes.swift
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for k,v in json.load(sys.stdin)['devices'].items() if 'iOS' in k for d in v if 'iPhone' in d['name']))")
+          (perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$ID" -b) &
+          for v in new old black; do
+            F=ci-preview/$v/SubtitleOverlay.swift
+            [ $v = new ] && F=tvos/Runner/Playback/Aether/SubtitleOverlay.swift
+            (xcrun -sdk iphonesimulator swiftc -swift-version 5 -target arm64-apple-ios18.0-simulator $F $TYPES ci-preview/realtest/main.swift -o "$HOME/rt-$v" || echo "BUILD FAILED $v") &
+          done
+          wait
+          for v in new old black; do
+            echo "== $v"; perl -e 'alarm 60; exec @ARGV' xcrun simctl spawn "$ID" "$HOME/rt-$v" 2>&1 | tail -20
+          done
+          xcrun simctl shutdown "$ID"
