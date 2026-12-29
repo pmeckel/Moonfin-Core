@@ -1,7 +1,7 @@
 // Test only: does a notice posted the way MediaAccessibility does it reach NotificationCenter.default?
 import Foundation
 import MediaAccessibility
-let name = kMACaptionAppearanceSettingsChangedNotification!
+let name = kMACaptionAppearanceSettingsChangedNotification
 var modern = 0, classic = 0
 let token = NotificationCenter.default.addObserver(
     forName: Notification.Name(name as String), object: nil, queue: .main) { _ in modern += 1 }
