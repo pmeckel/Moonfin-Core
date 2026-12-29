@@ -48,3 +48,13 @@ workflows:
           [ -z "$bad" ]
     artifacts:
       - preview/**
+  notify-check:
+    name: Caption settings notice check
+    instance_type: mac_mini_m2
+    max_build_duration: 10
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: Who hears of a changed caption setting
+        script: |
+          xcrun -sdk macosx swiftc -swift-version 5 ci-preview/notify.swift -o "$HOME/notify" && "$HOME/notify"
