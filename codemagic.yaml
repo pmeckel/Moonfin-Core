@@ -1,0 +1,50 @@
+# Test only, not for upstream. Draws subtitles on a Mac and in the Apple TV
+# simulator and measures them. Only started by hand.
+workflows:
+  seam-check:
+    name: Subtitle seam check
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: On the Mac
+        script: |
+          set -e
+          TYPES=tvos/Runner/Playback/Aether/PlayerTypes.swift
+          for v in new old merged; do
+            F=ci-preview/$v/SubtitleOverlay.swift
+            [ $v = new ] && F=tvos/Runner/Playback/Aether/SubtitleOverlay.swift
+            mkdir -p preview/mac-$v
+            (xcrun -sdk macosx swiftc -swift-version 5 $F $TYPES ci-preview/main.swift -o "$HOME/mac-$v" \
+              && "$HOME/mac-$v" "$PWD/preview/mac-$v" "$PWD/assets/fonts" > preview/mac-$v.txt; echo "exit $?" >> preview/mac-$v.txt) &
+          done
+          wait
+          tail -n 60 preview/mac-*.txt
+          grep -q '^failed: 0$' preview/mac-new.txt
+          grep -q '^failed: 0$' preview/mac-merged.txt
+          grep -q '^FAIL' preview/mac-old.txt
+      - name: Install tvOS platform
+        script: |
+          sudo xcodebuild -runFirstLaunch || true
+          for i in 1 2 3; do xcodebuild -downloadPlatform tvOS && exit 0; sleep 25; done
+          exit 1
+      - name: In the Apple TV simulator
+        script: |
+          TYPES=tvos/Runner/Playback/Aether/PlayerTypes.swift
+          for v in new old; do
+            F=ci-preview/$v/SubtitleOverlay.swift
+            [ $v = new ] && F=tvos/Runner/Playback/Aether/SubtitleOverlay.swift
+            mkdir -p preview/tv-$v
+            xcrun -sdk appletvsimulator swiftc -swift-version 5 -target arm64-apple-tvos18.0-simulator $F $TYPES ci-preview/main.swift -o "$HOME/tv-$v" || exit 1
+          done
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for k,v in json.load(sys.stdin)['devices'].items() if 'tvOS' in k for d in v))")
+          perl -e 'alarm 240; exec @ARGV' xcrun simctl bootstatus "$ID" -b
+          for v in new old; do
+            perl -e 'alarm 120; exec @ARGV' xcrun simctl spawn "$ID" "$HOME/tv-$v" "$PWD/preview/tv-$v" "$PWD/assets/fonts" > preview/tv-$v.txt 2>&1
+          done
+          xcrun simctl shutdown "$ID"
+          tail -n 60 preview/tv-*.txt
+          grep -q '^failed: 0$' preview/tv-new.txt && grep -q '^FAIL' preview/tv-old.txt
+    artifacts:
+      - preview/**
