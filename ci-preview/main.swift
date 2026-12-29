@@ -40,6 +40,25 @@ let (w, h) = (1920, 260)  // Only the bottom strip, where the text sits.
     return (data, image)
 }
 
+#if !canImport(UIKit)
+/// cacheDisplay draws a plain label twice, so its letters are drawn here once.
+@MainActor func lettersOnce(_ label: NSTextField) -> [UInt8] {
+    var data = [UInt8](repeating: 0, count: w * h * 4)
+    data.withUnsafeMutableBytes { buffer in
+        let context = CGContext(data: buffer.baseAddress, width: w, height: h,
+            bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.translateBy(x: label.frame.minX, y: size.height - label.frame.minY)
+        context.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        label.cell!.draw(withFrame: label.bounds, in: label)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    return stride(from: 3, to: data.count, by: 4).map { data[$0] }
+}
+#endif
+
 func save(_ image: CGImage, _ name: String) {
     let url = URL(fileURLWithPath: out).appendingPathComponent(name + ".png") as CFURL
     let file = CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil)!
@@ -79,7 +98,13 @@ func save(_ image: CGImage, _ name: String) {
                 let data = pixels(overlay, backdrop: false).0
                 return stride(from: 3, to: data.count, by: 4).map { data[$0] }
             }
+            #if canImport(UIKit)
             let letters = alpha(outline)
+            #else
+            let letters = lettersOnce(caption as! NSTextField)
+            let twice = zip(letters, alpha(outline)).map { abs(255 - (255 - Int($0)) * (255 - Int($0)) / 255 - Int($1)) }.max()!
+            print("     letters drawn twice by the capture, largest difference", twice)
+            #endif
             let before = alpha(caption)
             save(pixels(overlay, backdrop: true).1, "\(font)-\(mode)-100")
             style(0x66FFFF00)

@@ -20,10 +20,7 @@ workflows:
               && "$HOME/mac-$v" "$PWD/preview/mac-$v" "$PWD/assets/fonts" > preview/mac-$v.txt; echo "exit $?" >> preview/mac-$v.txt) &
           done
           wait
-          tail -n 60 preview/mac-*.txt
-          grep -q '^failed: 0$' preview/mac-new.txt
-          grep -q '^failed: 0$' preview/mac-merged.txt
-          grep -q '^FAIL' preview/mac-old.txt
+          tail -n 80 preview/mac-*.txt
       - name: Install tvOS platform
         script: |
           sudo xcodebuild -runFirstLaunch || true
@@ -45,6 +42,9 @@ workflows:
           done
           xcrun simctl shutdown "$ID"
           tail -n 60 preview/tv-*.txt
-          grep -q '^failed: 0$' preview/tv-new.txt && grep -q '^FAIL' preview/tv-old.txt
+          tail -qn 2 preview/*.txt
+          for v in mac-new mac-merged tv-new; do grep -q '^failed: 0$' preview/$v.txt || { echo "BAD $v"; bad=1; }; done
+          for v in mac-old tv-old; do grep -q '^FAIL' preview/$v.txt || { echo "BAD $v"; bad=1; }; done
+          [ -z "$bad" ]
     artifacts:
       - preview/**
